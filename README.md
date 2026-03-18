@@ -1,0 +1,133 @@
+# JSON Scrambler Pro
+
+A CLI tool designed to anonymize JSON data while strictly preserving key order, document structure, and string formatting. This tool uses "pattern mimicry" to ensure that IDs, URIs, and hashes retain their original "skeleton" (length and character types) for database and schema compatibility.
+
+### Main features
+
+- **Strict Order Preservation**: Uses `OrderedDict` and a custom flattener to ensure keys never move.
+
+- **Pattern Mimicry**: Replaces IDs (e.g., ADRB02) with strings of the exact same length and character type (e.g., JDGT91).
+
+- **URI/URL awareness**: Preserves protocols (`https://`, `urn:uuid:`) while scrambling the resource path.
+
+- **Precision datetimes**: Detects and mimics ISO 8601 timestamps with varying precision (3-digit vs 6-digit milliseconds).
+
+- **Target and whitelist keys**: Option to only transform explicitly targeted keys, leaving the rest of the file untouched.
+
+### Pattern Mimicry
+
+The tool uses a "skeleton" replacement logic (Pattern Mimicry) to maintain data integrity for downstream systems. Some examples:
+
+| | || | 
+|---|--|--|--|
+| Data Type	| Original Value	| Scrambled Value	| Logic | 
+| ID-Like | AAKF_AMS_0034	| HJSW_PWQ_9921	| Preserves case & separators. | 
+| URI	| urn:uuid:550e8400	| urn:uuid:221j9311	| Preserves the scheme. | 
+| URL	| https://site.com/v1	| https://site.com/q9	| Preserves protocol/domain. | 
+| Datetime	| 1984-04-16T22:00Z	| 2015-11-02T09:14Z	| Preserves ISO structure. | 
+| Filename	| report_v2.pdf	| status_p9.pdf	| Preserves the extension. | 
+
+## Installation
+Clone the repository or save the script as scrambler.py.
+
+Install the required dependency:
+
+```bash
+pip install -r requirements.txt
+# or do 
+pip install Faker
+```
+
+## Usage
+
+### Basic Command
+
+```bash
+python scrambler.py input.json output.json --config config.json
+```
+
+The tool opens files with utf-8 and writes with ensure_ascii=False. This ensures that characters like © or non-English alphabets are preserved as-is.
+
+
+```bash
+usage: scrambler.py [-h] [--config CONFIG] [--log-file LOG_FILE] [--report REPORT] input output
+
+Strict/Default Scrambler with Custom Rules
+
+positional arguments:
+  input                 Input JSON
+  output                Output JSON
+
+options:
+  -h, --help            show this help message and exit
+  --config CONFIG       Path to config.json
+  --log-file LOG_FILE   Optional path to save logs to a file
+  --report REPORT       Optional path to write scrambler report
+```
+
+### Generate a mapping report
+
+You can generate a JSON report that summarizes all mapped values and the keys that were involved.
+
+```bash
+python scrambler.py input.json output.json --config config.json --report report.json
+```
+
+This generates a JSON file in the following format: 
+
+```json
+
+{
+    "mappings": {
+        ... for each value replacement
+        "'<original value>' -> '<scrambled value>'": [
+            ... keys that were mapped
+        ],
+    },
+    "skipped": [
+        ... keys that were not mapped
+    ],
+    "mapped_keys": ... number of mapped keys,
+    "skipped_keys": ... number of skipped keys,
+    "config": {
+       ... config used
+    }
+}
+```
+
+
+### Configuration
+
+The configuration file (`config.json`) allows you to control the target/whitelist behavior and apply custom Faker providers to specific keys.
+Only values that match a pattern in `target_keys` are scrambled unless it matches a pattern in the whitelist.
+
+#### Config parameters
+
+|   |   |
+|---|---|
+| `separator` | The separator to use for constructing paths during its internal flattening phase. By default, the tool uses a custom separator .__. to avoid collisions with standard periods found in filenames or URIs. |
+| `target_keys` | List of Regex patterns for keys to scramble. | 
+| `whitelist` | Of the targeted keys, keys that match these Regex patterns are skipped. |
+| `custom_rules` | Links a key pattern to a specific Faker Provider (e.g., ipv4, credit_card_number). |
+
+#### Example config.json
+
+```json
+{
+    "target_keys": [
+        "email_address$",
+        "user_.*",
+        "hash_value",
+        "uri_path"
+    ],
+    "whitelist": [
+        "version",
+        "status_code"
+    ],
+    "custom_rules": [
+        { "pattern": "ip_address$", "type": "ipv4" },
+        { "pattern": "company_name$", "type": "company" }
+    ]
+}
+```
+

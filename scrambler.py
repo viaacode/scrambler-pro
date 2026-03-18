@@ -1,0 +1,315 @@
+import json
+import argparse
+import os
+import random
+import re
+import logging
+from collections import OrderedDict
+from faker import Faker
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
+logger = logging.getLogger(__name__)
+fake = Faker()
+
+
+def flatten_ordered(data, parent_key="", sep=".__."):
+    items = []
+    if isinstance(data, (dict, OrderedDict)):
+        for k, v in data.items():
+            new_key = f"{parent_key}{sep}{k}" if parent_key else k
+            if isinstance(v, (dict, OrderedDict, list)) and v:
+                items.extend(flatten_ordered(v, new_key, sep=sep).items())
+            else:
+                items.append((new_key, v))
+    elif isinstance(data, list):
+        for i, v in enumerate(data):
+            new_key = f"{parent_key}{sep}{i}"
+            if isinstance(v, (dict, OrderedDict, list)) and v:
+                items.extend(flatten_ordered(v, new_key, sep=sep).items())
+            else:
+                items.append((new_key, v))
+    else:
+        items.append((parent_key, data))
+    return OrderedDict(items)
+
+
+def mimic_pattern(val):
+    """Analyzes a string and generates a new one with the same skeleton."""
+    result = []
+    for char in val:
+        if char.isdigit():
+            result.append(random.choice("0123456789"))
+        elif char.isupper():
+            result.append(random.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+        elif char.islower():
+            result.append(random.choice("abcdefghijklmnopqrstuvwxyz"))
+        else:
+            result.append(char)  # Preserve separators like -, _, :, etc.
+    return "".join(result)
+
+
+def get_smart_replacement(val, forced_type=None):
+    if val is None:
+        return None
+
+    # Priority 1: Custom Rule from Config
+    if forced_type and hasattr(fake, forced_type):
+        return getattr(fake, forced_type)()
+
+    if isinstance(val, bool):
+        return random.choice([True, False])
+    if isinstance(val, (int, float)):
+        return (
+            random.randint(10, 99)
+            if isinstance(val, int)
+            else round(random.uniform(10, 99), 2)
+        )
+    if not isinstance(val, str):
+        return val
+
+    # Priority 2: Pattern Matching (Paths, Timecodes, Hashes)
+
+    # 1. High-Precision Datetime Handling
+    # ISO 8601 with microseconds: 1984-04-16T22:00:00.000000Z
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$", val):
+        dt = fake.date_time_this_century()
+        # %f provides 6 digits by default in Python
+        return dt.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
+
+    # ISO 8601 with milliseconds: 2023-10-27T10:30:00.000Z
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", val):
+        dt = fake.date_time_this_century()
+        return dt.strftime("%Y-%m-%dT%H:%M:%S") + f".{random.randint(100, 999):03}Z"
+
+    # ISO 8601 standard: 2023-10-27T10:30:00Z
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", val):
+        return fake.date_time_this_century().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # Simple Date: 2023-10-27
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", val):
+        return fake.date_between(start_date="-10y", end_date="today").isoformat()
+
+    # Broad Datetime Detection (including cases without milliseconds)
+    # Matches: 2017-11-07T11:11:11 or 2017-11-07T11:11:11.000Z
+    dt_match = re.match(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?$", val)
+    if dt_match:
+        base_time = fake.date_time_this_century().strftime("%Y-%m-%dT%H:%M:%S")
+        fraction = dt_match.group(2) if dt_match.group(2) else ""
+        zulu = dt_match.group(3) if dt_match.group(3) else ""
+
+        if fraction:
+            precision = len(fraction) - 1  # remove the dot
+            fraction = "." + str(random.randint(0, 10**precision - 1)).zfill(precision)
+        return f"{base_time}{fraction}{zulu}"
+
+    # 1. URI Detection (scheme:identifier)
+    uri_match = re.match(r"^([a-zA-Z0-9+.-]+):(//[^/]+|)(.*)$", val)
+    if uri_match:
+        scheme = uri_match.group(1)
+        authority = uri_match.group(2)  # e.g., //example.com or empty
+        path_etc = uri_match.group(3)  # e.g., /index.html or isbn:0451...
+
+        # Exclude common mailto/tel if you want Faker to handle them specifically
+        if scheme.lower() in ["mailto", "tel"]:
+            return fake.email() if scheme.lower() == "mailto" else fake.phone_number()
+
+        # Build the replacement
+        # 1. Preserve the scheme (and authority if it's a URL)
+        # 2. Mimic the path/identifier/query to preserve total length
+        if authority:
+            # It's a URL-style URI
+            return f"{scheme}:{authority}{mimic_pattern(path_etc)}"
+        else:
+            # It's a URN/Identifier-style URI
+            return f"{scheme}:{mimic_pattern(path_etc)}"
+
+    # Detects if string ends in an extension like .jpg, .json, .tar.gz
+    # and handles paths with forward slashes
+    if re.search(r"\.[a-zA-Z0-9]{2,4}$", val):
+        parts = val.split("/")
+        filename = parts[-1]
+        name_only, ext = (
+            os.path.splitext(filename) if "." in filename else (filename, "")
+        )
+
+        # Mimic the filename pattern to preserve length and style
+        new_filename = mimic_pattern(name_only) + ext
+        if len(parts) == 1:
+            return new_filename
+
+        new_dir = "/".join(fake.words(nb=2))
+        return (
+            f"/{new_dir}/{new_filename}"
+            if val.startswith("/")
+            else f"{new_dir}/{new_filename}"
+        )
+
+    # 3. Timecodes
+    if re.match(r"^\d{2}:\d{2}:\d{2}\.\d{3}$", val):  # Timecode ms
+        return f"{random.randint(0, 23):02}:{random.randint(0, 59):02}:{random.randint(0, 59):02}.{random.randint(100, 999):03}"
+    if re.match(r"^\d{2}:\d{2}:\d{2}[:;]\d{2}$", val):  # SMPTE Timecode
+        return f"{random.randint(0, 23):02}:{random.randint(0, 59):02}:{random.randint(0, 59):02}:{random.randint(0, 29):02}"
+
+    # 5. Hashes & IDs
+    # UUID
+    if re.match(
+        r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", val, re.I
+    ):
+        return fake.uuid4()
+
+    # MD5
+    if re.match(r"^[a-fA-F0-9]{32}$", val):  # MD5
+        return "".join(random.choices("abcdef0123456789", k=32))
+
+    # 3. ID-Like & Hash Detection (The Mimicry Engine)
+    # This covers AKFB02, AAKF_AMS_000342, OR-154dn75, and long hashes
+    # We trigger this if the string is alphanumeric with separators and no spaces
+    if re.match(r"^[a-zA-Z0-9_\-]{4,128}$", val) and not val.isdigit():
+        return mimic_pattern(val)
+
+    # 4. Fallback (General Text) with Length Preservation
+    if "@" in val and "." in val:
+        return fake.email()
+
+    # For generic words/names, try to match length if possible
+    words = val.split()
+    if len(words) > 1:
+        replacement = fake.name() if len(words) < 4 else fake.sentence()
+        # Simple truncate/pad to mimic length roughly if desired
+        return (
+            (replacement[: len(val) - 1] + replacement[-1])
+            if len(replacement) > len(val)
+            else replacement
+        )
+
+    return mimic_pattern(val)  # Default to mimicry for single-word IDs
+
+
+def unflatten_ordered(flat_data, sep=".__."):
+    result = OrderedDict()
+    for composite_key, value in flat_data.items():
+        parts = composite_key.split(sep)
+        d = result
+        for i, part in enumerate(parts[:-1]):
+            if part not in d:
+                d[part] = OrderedDict()
+            d = d[part]
+        d[parts[-1]] = value
+    return repair_arrays(result)
+
+
+def repair_arrays(data):
+    if isinstance(data, (dict, OrderedDict)):
+        for k, v in data.items():
+            data[k] = repair_arrays(v)
+        if data and all(str(k).isdigit() for k in data.keys()):
+            indices = sorted([int(k) for k in data.keys()])
+            if indices == list(range(len(indices))):
+                return [data[str(i)] for i in indices]
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="General-purpose JSON Scrambler with optional custom rules"
+    )
+    parser.add_argument("input", help="Input JSON")
+    parser.add_argument("output", help="Output JSON")
+    parser.add_argument("--config", help="Path to config.json")
+    parser.add_argument("--log-file", help="Optional path to save logs to a file")
+    parser.add_argument("--report", help="Optional path to write scrambler report")
+    args = parser.parse_args()
+
+    # If a log file is provided, add a file handler
+    if args.log_file:
+        file_handler = logging.FileHandler(args.log_file)
+        file_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
+        logger.addHandler(file_handler)
+
+    try:
+        config = {"whitelist": [], "target_keys": [], "custom_rules": []}
+
+        if args.config:
+            with open(args.config, "r") as f:
+                config.update(json.load(f))
+
+        with open(args.input, "r") as f:
+            original_data = json.load(f, object_pairs_hook=OrderedDict)
+
+        # Parameters from config
+        targets = config.get("target_keys", [])
+        whitelist = config.get("whitelist", [])
+        custom_rules = config.get("custom_rules", [])
+        sep = config.get("separator", ".__.")
+
+        flat = flatten_ordered(original_data, sep=sep)
+        val_mapping = {}  # Key: (str_val, type, forced_type)
+        obscured_flat = OrderedDict()
+
+        report = {
+            "mappings": {},
+            "skipped": [],
+            "mapped_keys": 0,
+            "skipped_keys": 0,
+            "config": config,
+        }
+
+        for path, value in flat.items():
+            # Find if any custom rule applies to this specific path
+            forced_type = None
+            for rule in custom_rules:
+                if re.search(rule["pattern"], str(path)):
+                    forced_type = rule["type"]
+                    break
+
+            # Determine if we should transform this path
+            # check targets if it should be transformed
+            should_transform = any(re.search(t, str(path)) for t in targets)
+            # check whitelist whether this should be overruled
+            should_transform = should_transform and not any(
+                re.search(w, str(path)) for w in whitelist
+            )
+
+            if not should_transform:
+                obscured_flat[path] = value
+                continue
+
+            # Map based on value + type + custom forced type to keep same values identical
+            h_key = (str(value), type(value), forced_type)
+            if h_key not in val_mapping:
+                val_mapping[h_key] = get_smart_replacement(value, forced_type)
+
+            obscured_flat[path] = val_mapping[h_key]
+
+            # Log the mapping for auditing/debugging
+            if value != val_mapping[h_key]:
+                report_key = f"'{value}' -> '{val_mapping[h_key]}'"
+                logger.info(f"Mapped '{path}': {report_key}")
+
+                if args.report:
+                    report["mapped_keys"] += 1
+                    if report_key not in report["mappings"]:
+                        report["mappings"][report_key] = []
+
+                    report["mappings"][report_key].append(path)
+            elif args.report:
+                report["skipped"].append(path)
+
+        final_data = unflatten_ordered(obscured_flat, sep=sep)
+
+        with open(args.output, "w", encoding="utf-8") as f:
+            json.dump(final_data, f, indent=4, ensure_ascii=False)
+
+        if args.report:
+            report["skipped_keys"] = len(flat.keys()) - report["mapped_keys"]
+            with open(args.report, "w", encoding="utf-8") as f:
+                json.dump(report, f, indent=4, ensure_ascii=False)
+
+        print(f"✅ Finished. File saved to {args.output}")
+
+    except Exception as e:
+        logger.error(f"❌ Error with {args.input}: {e}", exc_info=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,34 @@
+{
+    "target_keys": [ 
+        "Dynamic.*",
+        "OriginalFilename*",
+        "RightsOwner*",
+        "Title*",
+        "Path*",
+        "Description*",
+        "BaseUrl*",
+        "Id*",
+        "ImageQuality*",
+        "UploadedBy*",
+        "OrganisationLongName*"
+    ],
+    "custom_rules": [
+        { "pattern": "ip_address$", "type": "ipv4" },
+        { "pattern": "company_name$", "type": "company" },
+        { "pattern": "credit_card$", "type": "credit_card_number" }
+    ],
+    "whitelist": [
+        "Technical.__.Image*",
+        "StartIndex*",
+        "PronomId*", 
+        "dc_rights_licenses*",
+        "type_viaa*",
+        "duration_viaa*",
+        "Container*",
+        "Audio*",
+        "Video*",
+        "FileSize*",
+        "BitRate*",
+        "digitization*"
+    ]
+}
