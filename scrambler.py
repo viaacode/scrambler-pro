@@ -48,7 +48,7 @@ def mimic_pattern(val):
     return "".join(result)
 
 
-def get_smart_replacement(val, forced_type=None):
+def get_smart_replacement(val, forced_type=None, preserve_authority=True):
     if val is None:
         return None
 
@@ -114,11 +114,15 @@ def get_smart_replacement(val, forced_type=None):
             return fake.email() if scheme.lower() == "mailto" else fake.phone_number()
 
         # Build the replacement
-        # 1. Preserve the scheme (and authority if it's a URL)
+        # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
         # 2. Mimic the path/identifier/query to preserve total length
         if authority:
             # It's a URL-style URI
-            return f"{scheme}:{authority}{mimic_pattern(path_etc)}"
+            return (
+                f"{scheme}:{authority}{mimic_pattern(path_etc)}"
+                if preserve_authority
+                else f"{scheme}:{mimic_pattern(authority)}{mimic_pattern(path_etc)}"
+            )
         else:
             # It's a URN/Identifier-style URI
             return f"{scheme}:{mimic_pattern(path_etc)}"
@@ -241,6 +245,7 @@ def main():
         whitelist = config.get("whitelist", [])
         custom_rules = config.get("custom_rules", [])
         sep = config.get("separator", ".__.")
+        preserve_authority = config.get("preserve_authority", True)
 
         flat = flatten_ordered(original_data, sep=sep)
         val_mapping = {}  # Key: (str_val, type, forced_type)
@@ -277,7 +282,9 @@ def main():
             # Map based on value + type + custom forced type to keep same values identical
             h_key = (str(value), type(value), forced_type)
             if h_key not in val_mapping:
-                val_mapping[h_key] = get_smart_replacement(value, forced_type)
+                val_mapping[h_key] = get_smart_replacement(
+                    value, forced_type, preserve_authority
+                )
 
             obscured_flat[path] = val_mapping[h_key]
 

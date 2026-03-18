@@ -23,7 +23,7 @@ The tool uses a "skeleton" replacement logic (Pattern Mimicry) to maintain data 
 | Data Type	| Original Value	| Scrambled Value	| Logic | 
 | ID-Like | AAKF_AMS_0034	| HJSW_PWQ_9921	| Preserves case & separators. | 
 | URI	| urn:uuid:550e8400	| urn:uuid:221j9311	| Preserves the scheme. | 
-| URL	| https://site.com/v1	| https://site.com/q9	| Preserves protocol/domain. | 
+| URL	| https://site.com/v1	| https://site.com/q9	| Preserves protocol/domain by default (can be switched off). | 
 | Datetime	| 1984-04-16T22:00Z	| 2015-11-02T09:14Z	| Preserves ISO structure. | 
 | Filename	| report_v2.pdf	| status_p9.pdf	| Preserves the extension. | 
 
@@ -106,6 +106,7 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
 |   |   |
 |---|---|
 | `separator` | The separator to use for constructing paths during its internal flattening phase. By default, the tool uses a custom separator .__. to avoid collisions with standard periods found in filenames or URIs. |
+[ `preserve_authority` ] | Whether URL authorities should be preserved; Default: `true`. |
 | `target_keys` | List of Regex patterns for keys to scramble. | 
 | `whitelist` | Of the targeted keys, keys that match these Regex patterns are skipped. |
 | `custom_rules` | Links a key pattern to a specific Faker Provider (e.g., ipv4, credit_card_number). |
@@ -127,7 +128,8 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
     "custom_rules": [
         { "pattern": "ip_address$", "type": "ipv4" },
         { "pattern": "company_name$", "type": "company" }
-    ]
+    ],
+    "preserve_authority": false
 }
 ```
 

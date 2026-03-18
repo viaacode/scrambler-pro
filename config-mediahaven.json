@@ -12,6 +12,7 @@
         "UploadedBy*",
         "OrganisationLongName*"
     ],
+    "preserve_authority": false,
     "custom_rules": [
         { "pattern": "ip_address$", "type": "ipv4" },
         { "pattern": "company_name$", "type": "company" },
