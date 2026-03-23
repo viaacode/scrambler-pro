@@ -85,7 +85,10 @@ This generates a JSON file in the following format:
         ],
     },
     "skipped": [
-        ... keys that were not mapped
+        ... for each skipped value
+        "<value>": [
+            ... keys that hold this value
+        ],
     ],
     "mapped_keys": ... number of mapped keys,
     "skipped_keys": ... number of skipped keys,

@@ -1,5 +1,6 @@
 {
     "target_keys": [ 
+        ".*",
         "Dynamic.*",
         "OriginalFilename*",
         "RightsOwner*",
@@ -10,15 +11,19 @@
         "Id*",
         "ImageQuality*",
         "UploadedBy*",
-        "OrganisationLongName*"
+        "OrganisationLongName*",
+        "PathToVideo*",
+        "CreationDate*"
     ],
-    "preserve_authority": false,
+    "preserve_authority": true,
     "custom_rules": [
         { "pattern": "ip_address$", "type": "ipv4" },
         { "pattern": "company_name$", "type": "company" },
         { "pattern": "credit_card$", "type": "credit_card_number" }
     ],
     "whitelist": [
+        "OriginalExtension*",
+        "MimeType*",
         "Technical.__.Image*",
         "StartIndex*",
         "PronomId*", 

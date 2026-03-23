@@ -1,5 +1,5 @@
-
-
+# Remove target folder
+rm -rf $2
 # Copy the entire folder
 cp -r $1 $2
 # Scramble all json files in the folder

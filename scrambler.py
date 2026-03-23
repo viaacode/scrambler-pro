@@ -1,3 +1,4 @@
+from enum import Enum
 import json
 import argparse
 import os
@@ -6,10 +7,209 @@ import re
 import logging
 from collections import OrderedDict
 from faker import Faker
+from urllib.parse import urlparse, urlsplit
+import validators
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
 logger = logging.getLogger(__name__)
 fake = Faker()
+
+all_scramblers = []
+
+def scrambler(f):
+    all_scramblers.append(f)
+    return f
+
+
+
+@scrambler
+def config_rule_scrambler(val, **kwargs):
+    # Priority 1: Custom Rule from Config
+    forced_type = kwargs.get("forced_type")
+    if forced_type and hasattr(fake, forced_type):
+        return getattr(fake, forced_type)(), "Custom Rule"
+    return None, None
+
+
+@scrambler
+def primitive_scrambler(val, **kwargs):
+    if isinstance(val, bool):
+        return random.choice([True, False]), "Primitive: Boolean"
+
+    if isinstance(val, (int, float)):
+        return (
+            random.randint(10, 99)
+            if isinstance(val, int)
+            else round(random.uniform(10, 99), 2)
+        ), "Primitive: Integer/Float"
+    if not isinstance(val, str):
+        return val, "Primitive: non-string"
+    return None, None
+
+
+# Priority 2: Pattern Matching (Paths, Timecodes, Hashes)
+@scrambler
+def datetime_scrambler(val, **kwargs):
+    # 1. High-Precision Datetime Handling
+    # ISO 8601 with microseconds: 1984-04-16T22:00:00.000000Z
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$", val):
+        dt = fake.date_time_this_century()
+        # %f provides 6 digits by default in Python
+        return dt.strftime(
+            "%Y-%m-%dT%H:%M:%S.%f"
+        ) + "Z", "DateTime: ISO 8601 with microseconds"
+
+    # ISO 8601 with milliseconds: 2023-10-27T10:30:00.000Z
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", val):
+        dt = fake.date_time_this_century()
+        return dt.strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        ) + f".{random.randint(100, 999):03}Z", "DateTime: ISO 8601 with milliseconds"
+
+    # ISO 8601 standard: 2023-10-27T10:30:00Z
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", val):
+        return fake.date_time_this_century().strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ), "DateTime: ISO 8601 standard"
+
+    # Simple Date: 2023-10-27
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", val):
+        return fake.date_between(
+            start_date="-10y", end_date="today"
+        ).isoformat(), "DateTime: Simple Date"
+
+    # Broad Datetime Detection (including cases without milliseconds)
+    # Matches: 2017-11-07T11:11:11 or 2017-11-07T11:11:11.000Z
+    dt_match = re.match(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?$", val)
+    if dt_match:
+        base_time = fake.date_time_this_century().strftime("%Y-%m-%dT%H:%M:%S")
+        fraction = dt_match.group(2) if dt_match.group(2) else ""
+        zulu = dt_match.group(3) if dt_match.group(3) else ""
+
+        if fraction:
+            precision = len(fraction) - 1  # remove the dot
+            fraction = "." + str(random.randint(0, 10**precision - 1)).zfill(precision)
+        return f"{base_time}{fraction}{zulu}", "DateTime: Broad Datetime"
+
+    return None, None
+
+
+# 3. Timecodes
+@scrambler
+def timecode_scrambler(val, **kwargs):
+    if re.match(r"^\d{2}:\d{2}:\d{2}\.\d{3}$", val):  # Timecode ms
+        return (
+            f"{random.randint(0, 23):02}:{random.randint(0, 59):02}:{random.randint(0, 59):02}.{random.randint(100, 999):03}",
+            "Timecode: milliseconds",
+        )
+    if re.match(r"^\d{2}:\d{2}:\d{2}[:;]\d{2}$", val):  # SMPTE Timecode
+        return (
+            f"{random.randint(0, 23):02}:{random.randint(0, 59):02}:{random.randint(0, 59):02}:{random.randint(0, 29):02}",
+            "Timecode: SMPTE",
+        )
+    return None, None
+
+
+# 1. URI Detection (scheme:identifier)
+@scrambler
+def uri_scrambler(val, **kwargs):
+    preserve_authority = kwargs.get("preserve_authority", True)
+    uri_match = re.match(r"^([a-zA-Z0-9+.-]+):(//[^/]+|)(.*)$", val)
+    if uri_match:
+        scheme = uri_match.group(1)
+        authority = uri_match.group(2)  # e.g., //example.com or empty
+        path_etc = uri_match.group(3)  # e.g., /index.html or isbn:0451...
+
+        # Exclude common mailto/tel if you want Faker to handle them specifically
+        if scheme.lower() in ["mailto", "tel"]:
+            return (
+                fake.email(),
+                "URI: Email" if scheme.lower() == "mailto" else fake.phone_number(),
+                "URI: Phone Number",
+            )
+
+        # Build the replacement
+        # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
+        # 2. Mimic the path/identifier/query to preserve total length
+        if authority:
+            # It's a URL-style URI
+            return (
+                f"{scheme}:{authority}{mimic_pattern(path_etc)}"
+                if preserve_authority
+                else f"{scheme}:{mimic_pattern(authority)}{mimic_pattern(path_etc)}"
+            ), "URI: URL"
+        else:
+            # It's a URN/Identifier-style URI
+            return f"{scheme}:{mimic_pattern(path_etc)}", "URI: URN/Identifier-style"
+
+    return None, None
+
+
+@scrambler
+def path_scrambler(val, **kwargs):
+    # Detects if string ends in an extension like .jpg, .json, .tar.gz
+    # and handles paths with forward slashes
+    if re.search(r"\.[a-zA-Z0-9]{2,4}$", val):
+        parts = val.split("/")
+        filename = parts[-1]
+        name_only, ext = (
+            os.path.splitext(filename) if "." in filename else (filename, "")
+        )
+
+        # Mimic the filename pattern to preserve length and style
+        new_filename = mimic_pattern(name_only) + ext
+        if len(parts) == 1:
+            return new_filename, "File: name"
+
+        new_dir = "/".join(fake.words(nb=2))
+        return (
+            f"/{new_dir}/{new_filename}"
+            if val.startswith("/")
+            else f"{new_dir}/{new_filename}"
+        ), "File: path"
+    return None, None
+
+
+# 5. Hashes & IDs
+@scrambler
+def hash_scrambler(val, **kwargs):
+    # UUID
+    if re.match(
+        r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", val, re.I
+    ):
+        return fake.uuid4(), "Hash: UUID"
+
+    # MD5
+    if re.match(r"^[a-fA-F0-9]{32}$", val):  # MD5
+        return "".join(random.choices("abcdef0123456789", k=32)), "Hash: MD5"
+
+    # 3. ID-Like & Hash Detection (The Mimicry Engine)
+    # This covers AKFB02, AAKF_AMS_000342, OR-154dn75, and long hashes
+    # We trigger this if the string is alphanumeric with separators and no spaces
+    if re.match(r"^[a-zA-Z0-9_\-]{4,128}$", val) and not val.isdigit():
+        return mimic_pattern(val), "Hash: ID-like"
+    return None, None
+
+
+# 4. Fallback (General Text) with Length Preservation
+@scrambler
+def string_scrambler(val, **kwargs):
+    if "@" in val and "." in val:
+        return fake.email(), "String: email"
+
+    # For generic words/names, try to match length if possible
+    words = val.split()
+    if len(words) > 1:
+        replacement = fake.name() if len(words) < 4 else fake.sentence()
+        # Simple truncate/pad to mimic length roughly if desired
+        return (
+            (replacement[: len(val) - 1] + replacement[-1])
+            if len(replacement) > len(val)
+            else replacement
+        ), "String: generic"
+
+    # Default to mimicry for single-word IDs
+    return mimic_pattern(val), "String: Default mimicry"
 
 
 def flatten_ordered(data, parent_key="", sep=".__."):
@@ -50,143 +250,14 @@ def mimic_pattern(val):
 
 def get_smart_replacement(val, forced_type=None, preserve_authority=True):
     if val is None:
-        return None
+        return None, None
 
-    # Priority 1: Custom Rule from Config
-    if forced_type and hasattr(fake, forced_type):
-        return getattr(fake, forced_type)()
-
-    if isinstance(val, bool):
-        return random.choice([True, False])
-    if isinstance(val, (int, float)):
-        return (
-            random.randint(10, 99)
-            if isinstance(val, int)
-            else round(random.uniform(10, 99), 2)
+    for scrambler in all_scramblers:
+        result, motivation = scrambler(
+            val, forced_type=forced_type, preserve_authority=preserve_authority
         )
-    if not isinstance(val, str):
-        return val
-
-    # Priority 2: Pattern Matching (Paths, Timecodes, Hashes)
-
-    # 1. High-Precision Datetime Handling
-    # ISO 8601 with microseconds: 1984-04-16T22:00:00.000000Z
-    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$", val):
-        dt = fake.date_time_this_century()
-        # %f provides 6 digits by default in Python
-        return dt.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
-
-    # ISO 8601 with milliseconds: 2023-10-27T10:30:00.000Z
-    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", val):
-        dt = fake.date_time_this_century()
-        return dt.strftime("%Y-%m-%dT%H:%M:%S") + f".{random.randint(100, 999):03}Z"
-
-    # ISO 8601 standard: 2023-10-27T10:30:00Z
-    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", val):
-        return fake.date_time_this_century().strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    # Simple Date: 2023-10-27
-    if re.match(r"^\d{4}-\d{2}-\d{2}$", val):
-        return fake.date_between(start_date="-10y", end_date="today").isoformat()
-
-    # Broad Datetime Detection (including cases without milliseconds)
-    # Matches: 2017-11-07T11:11:11 or 2017-11-07T11:11:11.000Z
-    dt_match = re.match(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?$", val)
-    if dt_match:
-        base_time = fake.date_time_this_century().strftime("%Y-%m-%dT%H:%M:%S")
-        fraction = dt_match.group(2) if dt_match.group(2) else ""
-        zulu = dt_match.group(3) if dt_match.group(3) else ""
-
-        if fraction:
-            precision = len(fraction) - 1  # remove the dot
-            fraction = "." + str(random.randint(0, 10**precision - 1)).zfill(precision)
-        return f"{base_time}{fraction}{zulu}"
-
-    # 1. URI Detection (scheme:identifier)
-    uri_match = re.match(r"^([a-zA-Z0-9+.-]+):(//[^/]+|)(.*)$", val)
-    if uri_match:
-        scheme = uri_match.group(1)
-        authority = uri_match.group(2)  # e.g., //example.com or empty
-        path_etc = uri_match.group(3)  # e.g., /index.html or isbn:0451...
-
-        # Exclude common mailto/tel if you want Faker to handle them specifically
-        if scheme.lower() in ["mailto", "tel"]:
-            return fake.email() if scheme.lower() == "mailto" else fake.phone_number()
-
-        # Build the replacement
-        # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
-        # 2. Mimic the path/identifier/query to preserve total length
-        if authority:
-            # It's a URL-style URI
-            return (
-                f"{scheme}:{authority}{mimic_pattern(path_etc)}"
-                if preserve_authority
-                else f"{scheme}:{mimic_pattern(authority)}{mimic_pattern(path_etc)}"
-            )
-        else:
-            # It's a URN/Identifier-style URI
-            return f"{scheme}:{mimic_pattern(path_etc)}"
-
-    # Detects if string ends in an extension like .jpg, .json, .tar.gz
-    # and handles paths with forward slashes
-    if re.search(r"\.[a-zA-Z0-9]{2,4}$", val):
-        parts = val.split("/")
-        filename = parts[-1]
-        name_only, ext = (
-            os.path.splitext(filename) if "." in filename else (filename, "")
-        )
-
-        # Mimic the filename pattern to preserve length and style
-        new_filename = mimic_pattern(name_only) + ext
-        if len(parts) == 1:
-            return new_filename
-
-        new_dir = "/".join(fake.words(nb=2))
-        return (
-            f"/{new_dir}/{new_filename}"
-            if val.startswith("/")
-            else f"{new_dir}/{new_filename}"
-        )
-
-    # 3. Timecodes
-    if re.match(r"^\d{2}:\d{2}:\d{2}\.\d{3}$", val):  # Timecode ms
-        return f"{random.randint(0, 23):02}:{random.randint(0, 59):02}:{random.randint(0, 59):02}.{random.randint(100, 999):03}"
-    if re.match(r"^\d{2}:\d{2}:\d{2}[:;]\d{2}$", val):  # SMPTE Timecode
-        return f"{random.randint(0, 23):02}:{random.randint(0, 59):02}:{random.randint(0, 59):02}:{random.randint(0, 29):02}"
-
-    # 5. Hashes & IDs
-    # UUID
-    if re.match(
-        r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", val, re.I
-    ):
-        return fake.uuid4()
-
-    # MD5
-    if re.match(r"^[a-fA-F0-9]{32}$", val):  # MD5
-        return "".join(random.choices("abcdef0123456789", k=32))
-
-    # 3. ID-Like & Hash Detection (The Mimicry Engine)
-    # This covers AKFB02, AAKF_AMS_000342, OR-154dn75, and long hashes
-    # We trigger this if the string is alphanumeric with separators and no spaces
-    if re.match(r"^[a-zA-Z0-9_\-]{4,128}$", val) and not val.isdigit():
-        return mimic_pattern(val)
-
-    # 4. Fallback (General Text) with Length Preservation
-    if "@" in val and "." in val:
-        return fake.email()
-
-    # For generic words/names, try to match length if possible
-    words = val.split()
-    if len(words) > 1:
-        replacement = fake.name() if len(words) < 4 else fake.sentence()
-        # Simple truncate/pad to mimic length roughly if desired
-        return (
-            (replacement[: len(val) - 1] + replacement[-1])
-            if len(replacement) > len(val)
-            else replacement
-        )
-
-    return mimic_pattern(val)  # Default to mimicry for single-word IDs
+        if result is not None:
+            return result, motivation
 
 
 def unflatten_ordered(flat_data, sep=".__."):
@@ -211,6 +282,28 @@ def repair_arrays(data):
             if indices == list(range(len(indices))):
                 return [data[str(i)] for i in indices]
     return data
+
+
+def check_transform(path, targets, whitelist):
+    # check targets if it should be transformed
+    should_transform = any(re.search(t, str(path)) for t in targets)
+
+    # check whitelist whether this should be overruled
+
+    # Initialize reason as None
+    whitelist_match = None
+
+    if should_transform:
+        # Use next() with a default of None to find the first matching pattern
+        whitelist_match = next((w for w in whitelist if re.search(w, str(path))), None)
+
+        if whitelist_match:
+            should_transform = False
+            return False, f"whitelisted by {whitelist_match}"
+
+        return True, None
+
+    return False, "not in targets"
 
 
 def main():
@@ -253,7 +346,7 @@ def main():
 
         report = {
             "mappings": {},
-            "skipped": [],
+            "skipped": {},
             "mapped_keys": 0,
             "skipped_keys": 0,
             "config": config,
@@ -268,15 +361,18 @@ def main():
                     break
 
             # Determine if we should transform this path
-            # check targets if it should be transformed
-            should_transform = any(re.search(t, str(path)) for t in targets)
-            # check whitelist whether this should be overruled
-            should_transform = should_transform and not any(
-                re.search(w, str(path)) for w in whitelist
-            )
+            should_transform, skip_reason = check_transform(path, targets, whitelist)
 
             if not should_transform:
                 obscured_flat[path] = value
+
+                if args.report:
+                    report["skipped_keys"] += 1
+                    key = f"{json.dumps(value)} ({skip_reason})"
+                    if key not in report["skipped"]:
+                        report["skipped"][key] = []
+
+                    report["skipped"][key].append(path)
                 continue
 
             # Map based on value + type + custom forced type to keep same values identical
@@ -286,11 +382,12 @@ def main():
                     value, forced_type, preserve_authority
                 )
 
-            obscured_flat[path] = val_mapping[h_key]
+            mapped_value, motivation = val_mapping[h_key]
+            obscured_flat[path] = mapped_value
 
             # Log the mapping for auditing/debugging
-            if value != val_mapping[h_key]:
-                report_key = f"'{value}' -> '{val_mapping[h_key]}'"
+            if value != mapped_value:
+                report_key = f"'{value}' -> '{mapped_value}' ({motivation})"
                 logger.info(f"Mapped '{path}': {report_key}")
 
                 if args.report:
@@ -300,15 +397,20 @@ def main():
 
                     report["mappings"][report_key].append(path)
             elif args.report:
-                report["skipped"].append(path)
+                report["skipped_keys"] += 1
+                key = f"{json.dumps(value)} (equal value)"
+                if key not in report["skipped"]:
+                    report["skipped"][key] = []
 
+                report["skipped"][key].append(path)
+
+        # Reconstruct the JSON file
         final_data = unflatten_ordered(obscured_flat, sep=sep)
 
         with open(args.output, "w", encoding="utf-8") as f:
             json.dump(final_data, f, indent=4, ensure_ascii=False)
 
         if args.report:
-            report["skipped_keys"] = len(flat.keys()) - report["mapped_keys"]
             with open(args.report, "w", encoding="utf-8") as f:
                 json.dump(report, f, indent=4, ensure_ascii=False)
 
