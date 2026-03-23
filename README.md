@@ -109,7 +109,8 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
 |   |   |
 |---|---|
 | `separator` | The separator to use for constructing paths during its internal flattening phase. By default, the tool uses a custom separator .__. to avoid collisions with standard periods found in filenames or URIs. |
-[ `preserve_authority` ] | Whether URL authorities should be preserved; Default: `true`. |
+| `preserve_authority` | Whether URL authorities should be preserved; Default: `false`. |
+| `preserve_extension` | Whether file extensions in URLs should be preserved; Default: `true`. |
 | `target_keys` | List of Regex patterns for keys to scramble. | 
 | `whitelist` | Of the targeted keys, keys that match these Regex patterns are skipped. |
 | `custom_rules` | Links a key pattern to a specific Faker Provider (e.g., ipv4, credit_card_number). |

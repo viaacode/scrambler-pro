@@ -1,4 +1,3 @@
-from enum import Enum
 import json
 import argparse
 import os
@@ -7,8 +6,6 @@ import re
 import logging
 from collections import OrderedDict
 from faker import Faker
-from urllib.parse import urlparse, urlsplit
-import validators
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -113,7 +110,9 @@ def timecode_scrambler(val, **kwargs):
 # 1. URI Detection (scheme:identifier)
 @scrambler
 def uri_scrambler(val, **kwargs):
-    preserve_authority = kwargs.get("preserve_authority", True)
+    preserve_authority = kwargs.get("preserve_authority", False)
+    preserve_extension = kwargs.get("preserve_extension", True)
+
     uri_match = re.match(r"^([a-zA-Z0-9+.-]+):(//[^/]+|)(.*)$", val)
     if uri_match:
         scheme = uri_match.group(1)
@@ -129,18 +128,20 @@ def uri_scrambler(val, **kwargs):
             )
 
         # Build the replacement
+        # use path_scrambler to preserve a.o. the extension
+        path, m = path_scrambler(path_etc) if preserve_extension else mimic_pattern(path_etc)
         # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
         # 2. Mimic the path/identifier/query to preserve total length
         if authority:
             # It's a URL-style URI
             return (
-                f"{scheme}:{authority}{mimic_pattern(path_etc)}"
+                f"{scheme}:{authority}{path}"
                 if preserve_authority
-                else f"{scheme}:{mimic_pattern(authority)}{mimic_pattern(path_etc)}"
+                else f"{scheme}:{mimic_pattern(authority)}{path}"
             ), "URI: URL"
         else:
             # It's a URN/Identifier-style URI
-            return f"{scheme}:{mimic_pattern(path_etc)}", "URI: URN/Identifier-style"
+            return f"{scheme}:{path}", "URI: URN/Identifier-style"
 
     return None, None
 

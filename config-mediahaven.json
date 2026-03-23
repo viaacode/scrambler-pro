@@ -15,13 +15,9 @@
         "PathToVideo*",
         "CreationDate*"
     ],
-    "preserve_authority": true,
-    "custom_rules": [
-        { "pattern": "ip_address$", "type": "ipv4" },
-        { "pattern": "company_name$", "type": "company" },
-        { "pattern": "credit_card$", "type": "credit_card_number" }
-    ],
+    "custom_rules": [],
     "whitelist": [
+        "Administrative.__.Type",
         "OriginalExtension*",
         "MimeType*",
         "Technical.__.Image*",
@@ -32,7 +28,6 @@
         "duration_viaa*",
         "Container*",
         "Audio*",
-        "Video*",
         "FileSize*",
         "BitRate*",
         "digitization*"
