@@ -341,7 +341,6 @@ def main():
         "--patch",
         help="Optional flag to generate patch or diff file",
         choices=["json-patch", "diff"],
-        default="diff",
     )
     args = parser.parse_args()
 
