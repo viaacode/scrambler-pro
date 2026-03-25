@@ -1,11 +1,14 @@
 import json
 import argparse
 import os
+import pathlib
 import random
 import re
 import logging
 from collections import OrderedDict
 from faker import Faker
+from pyjsonpatch import generate_patch
+import difflib
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -13,10 +16,10 @@ fake = Faker()
 
 all_scramblers = []
 
+
 def scrambler(f):
     all_scramblers.append(f)
     return f
-
 
 
 @scrambler
@@ -129,7 +132,9 @@ def uri_scrambler(val, **kwargs):
 
         # Build the replacement
         # use path_scrambler to preserve a.o. the extension
-        path, m = path_scrambler(path_etc) if preserve_extension else mimic_pattern(path_etc)
+        path, m = (
+            path_scrambler(path_etc) if preserve_extension else mimic_pattern(path_etc)
+        )
         # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
         # 2. Mimic the path/identifier/query to preserve total length
         if authority:
@@ -307,6 +312,22 @@ def check_transform(path, targets, whitelist):
     return False, "not in targets"
 
 
+def generate_diff(original, final, filename):
+    original_str = json.dumps(original, indent=4, ensure_ascii=False)
+    modified_str = json.dumps(final, indent=4, ensure_ascii=False)
+
+    # Split strings into lines (keeping the line endings for accuracy)
+    original_lines = original_str.splitlines(keepends=True)
+    modified_lines = modified_str.splitlines(keepends=True)
+
+    # Generate the diff
+    diff = difflib.unified_diff(
+        original_lines, modified_lines, fromfile=f"a/{filename}", tofile=f"b/{filename}"
+    )
+
+    return "".join(diff)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="General-purpose JSON Scrambler with optional custom rules"
@@ -316,6 +337,12 @@ def main():
     parser.add_argument("--config", help="Path to config.json")
     parser.add_argument("--log-file", help="Optional path to save logs to a file")
     parser.add_argument("--report", help="Optional path to write scrambler report")
+    parser.add_argument(
+        "--patch",
+        help="Optional flag to generate patch or diff file",
+        choices=["json-patch", "diff"],
+        default="diff",
+    )
     args = parser.parse_args()
 
     # If a log file is provided, add a file handler
@@ -408,12 +435,28 @@ def main():
         # Reconstruct the JSON file
         final_data = unflatten_ordered(obscured_flat, sep=sep)
 
-        with open(args.output, "w", encoding="utf-8") as f:
-            json.dump(final_data, f, indent=4, ensure_ascii=False)
+        # write the output
+        if args.patch == "json-patch":
+            output_file = pathlib.Path(args.output).with_suffix(".json-patch")
+            with open(output_file, "w", encoding="utf-8") as f:
+                output = generate_patch(original_data, final_data)
+                json.dump(output, f, indent=4, ensure_ascii=False)
+                print(f"Patch saved to {output_file}")
+        elif args.patch == "diff":
+            output_file = pathlib.Path(args.output).with_suffix(".diff")
+            with open(output_file, "w", encoding="utf-8") as f:
+                output = generate_diff(original_data, final_data, args.input)
+                f.write(output)
+                print(f"Diff saved to {output_file}")
 
+        # Write the report
         if args.report:
             with open(args.report, "w", encoding="utf-8") as f:
                 json.dump(report, f, indent=4, ensure_ascii=False)
+            print(f"Report saved to {args.report}")
+
+        with open(args.output, "w", encoding="utf-8") as f:
+            json.dump(final_data, f, indent=4, ensure_ascii=False)
 
         print(f"✅ Finished. File saved to {args.output}")
 
