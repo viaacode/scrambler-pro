@@ -533,16 +533,21 @@ def main():
     )
     parser.add_argument("input", help="Input JSON")
     parser.add_argument("output", help="Output JSON")
-    parser.add_argument("--config", help="Path to config.json")
+    parser.add_argument("-c", "--config", help="Path to config.json")
     parser.add_argument(
-        "--format", help="Input and output format", choices=["json", "xml"]
+        "-f", "--format", help="Input and output format", choices=["json", "xml"]
     )
     parser.add_argument("--log-file", help="Optional path to save logs to a file")
     parser.add_argument("--report", help="Optional path to write scrambler report")
     parser.add_argument(
-        "--patch",
+        "-p", "--patch",
         help="Optional flag to generate patch or diff file",
         choices=["json-patch", "diff"],
+    )
+    parser.add_argument(
+        "-s", "--scramble-filename",
+        help="Optional flag to scramble the output filename in accordance with the values",
+        action='store_true'
     )
     args = parser.parse_args()
 
@@ -573,27 +578,37 @@ def main():
 
         final_data, report = scramble(original_data, config=config)
 
+        # Determing output path
+        output_path = pathlib.Path(args.output)
+
         # write the output
         if is_xml or args.patch == "diff":
-            output_file = pathlib.Path(args.output).with_suffix(".diff")
+            output_file = output_path.with_suffix(".diff")
             with open(output_file, "w", encoding="utf-8") as f:
                 output = generate_diff(original_data, final_data, args.input, is_xml)
                 f.write(output)
                 print(f"Diff saved to {output_file}")
         elif args.patch == "json-patch":
-            output_file = pathlib.Path(args.output).with_suffix(".json-patch")
+            output_file = output_path.with_suffix(".json-patch")
             with open(output_file, "w", encoding="utf-8") as f:
                 output = generate_patch(original_data, final_data)
                 json.dump(output, f, indent=4, ensure_ascii=False)
                 print(f"Patch saved to {output_file}")
 
+        # Do we scramble the output filename?
+        if args.scramble_filename:
+            new_filename, m = path_scrambler(output_path.name)
+            output_path = output_path.with_name(new_filename)
+
         # Write the report
         if args.report:
+            report["input_path"] = args.input
+            report["ouput_path"] = str(output_path)
             with open(args.report, "w", encoding="utf-8") as f:
                 json.dump(report, f, indent=4, ensure_ascii=False)
             print(f"Report saved to {args.report}")
 
-        with open(args.output, "w", encoding="utf-8") as f:
+        with open(output_path, "w", encoding="utf-8") as f:
             if is_xml:
                 # Convert back to XML string.
                 # 'pretty=True' maintains the readable format.
@@ -601,7 +616,7 @@ def main():
             else:
                 json.dump(final_data, f, indent=4, ensure_ascii=False)
 
-        print(f"✅ Finished. File saved to {args.output}")
+        print(f"✅ Finished. File saved to {output_path}")
 
     except Exception as e:
         logger.error(f"❌ Error with {args.input}: {e}", exc_info=True)
