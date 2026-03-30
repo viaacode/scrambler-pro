@@ -8,6 +8,8 @@ A CLI tool designed to anonymize JSON data while strictly preserving key order, 
 
 - **Pattern Mimicry**: Replaces IDs (e.g., ADRB02) with strings of the exact same length and character type (e.g., JDGT91).
 
+- **Sequence reuse**: Character sequences of letters and digits separated by other characters (e.g., an underscore) are reused across fields (e.g., values ADRB02 and ADRB02_ext will have the same mapping for the sequence ADRB02) .
+
 - **URI/URL awareness**: Preserves protocols (`https://`, `urn:uuid:`) while scrambling the resource path.
 
 - **Precision datetimes**: Detects and mimics ISO 8601 timestamps with varying precision (3-digit vs 6-digit milliseconds).
@@ -21,11 +23,11 @@ The tool uses a "skeleton" replacement logic (Pattern Mimicry) to maintain data 
 | | || | 
 |---|--|--|--|
 | Data Type	| Original Value	| Scrambled Value	| Logic | 
-| ID-Like | AAKF_AMS_0034	| HJSW_PWQ_9921	| Preserves case & separators. | 
+| ID-Like | AAKF_AMS_0034	| HJSW_PWQ_9921	| Preserves case and separators. Reuses sequences with letters and numbers. | 
 | URI	| urn:uuid:550e8400	| urn:uuid:221j9311	| Preserves the scheme. | 
 | URL	| https://site.com/v1	| https://site.com/q9	| Preserves protocol/domain by default (can be switched off). | 
 | Datetime	| 1984-04-16T22:00Z	| 2015-11-02T09:14Z	| Preserves ISO structure. | 
-| Filename	| report_v2.pdf	| status_p9.pdf	| Preserves the extension. | 
+| Filename	| report_v2.pdf	| status_p9.pdf	| Preserves the extension. Reuses sequences with letters and numbers. | 
 
 ## Installation
 Clone the repository or save the script as scrambler.py.
@@ -94,7 +96,8 @@ This generates a JSON file in the following format:
     "skipped_keys": ... number of skipped keys,
     "config": {
        ... config used
-    }
+    },
+    "reuse_sequences": ... reuse sequences split by separators 
 }
 ```
 
@@ -114,6 +117,7 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
 | `target_keys` | List of Regex patterns for keys to scramble. | 
 | `whitelist` | Of the targeted keys, keys that match these Regex patterns are skipped. |
 | `custom_rules` | Links a key pattern to a specific Faker Provider (e.g., ipv4, credit_card_number). |
+| `reuse_sequences` | Reuses sequences split by separators (e.g., '_') across values; Default: `true`. |
 
 #### Example config.json
 

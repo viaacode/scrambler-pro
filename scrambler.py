@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 fake = Faker()
 
 all_scramblers = []
+global_cache = {}
 
 
 def scrambler(f):
@@ -115,6 +116,7 @@ def timecode_scrambler(val, **kwargs):
 def uri_scrambler(val, **kwargs):
     preserve_authority = kwargs.get("preserve_authority", False)
     preserve_extension = kwargs.get("preserve_extension", True)
+    reuse_sequences = kwargs.get("reuse_sequences", True)
 
     uri_match = re.match(r"^([a-zA-Z0-9+.-]+):(//[^/]+|)(.*)$", val)
     if uri_match:
@@ -133,7 +135,11 @@ def uri_scrambler(val, **kwargs):
         # Build the replacement
         # use path_scrambler to preserve a.o. the extension
         path, m = (
-            path_scrambler(path_etc) if preserve_extension else mimic_pattern(path_etc)
+            path_scrambler(
+                path_etc, reuse_sequences=reuse_sequences, cache=global_cache
+            )
+            if preserve_extension
+            else mimic_value(path_etc)
         )
         # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
         # 2. Mimic the path/identifier/query to preserve total length
@@ -142,17 +148,18 @@ def uri_scrambler(val, **kwargs):
             return (
                 f"{scheme}:{authority}{path}"
                 if preserve_authority
-                else f"{scheme}:{mimic_pattern(authority)}{path}"
-            ), "URI: URL"
+                else f"{scheme}:{mimic_value(authority)}{path}"
+            ), f"URI: URL - {m}"
         else:
             # It's a URN/Identifier-style URI
-            return f"{scheme}:{path}", "URI: URN/Identifier-style"
+            return f"{scheme}:{path}", f"URI: URN/Identifier-style - {m}"
 
     return None, None
 
 
 @scrambler
 def path_scrambler(val, **kwargs):
+    reuse_sequences = kwargs.get("reuse_sequences", True)
     # Detects if string ends in an extension like .jpg, .json, .tar.gz
     # and handles paths with forward slashes
     if re.search(r"\.[a-zA-Z0-9]{2,4}$", val):
@@ -163,7 +170,10 @@ def path_scrambler(val, **kwargs):
         )
 
         # Mimic the filename pattern to preserve length and style
-        new_filename = mimic_pattern(name_only) + ext
+        new_filename = (
+            mimic_value(name_only, reuse_sequences=reuse_sequences, cache=global_cache)
+            + ext
+        )
         if len(parts) == 1:
             return new_filename, "File: name"
 
@@ -179,6 +189,7 @@ def path_scrambler(val, **kwargs):
 # 5. Hashes & IDs
 @scrambler
 def hash_scrambler(val, **kwargs):
+    reuse_sequences = kwargs.get("reuse_sequences", True)
     # UUID
     if re.match(
         r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", val, re.I
@@ -193,7 +204,9 @@ def hash_scrambler(val, **kwargs):
     # This covers AKFB02, AAKF_AMS_000342, OR-154dn75, and long hashes
     # We trigger this if the string is alphanumeric with separators and no spaces
     if re.match(r"^[a-zA-Z0-9_\-]{4,128}$", val) and not val.isdigit():
-        return mimic_pattern(val), "Hash: ID-like"
+        return mimic_value(
+            val, reuse_sequences=reuse_sequences, cache=global_cache
+        ), "Hash: ID-like"
     return None, None
 
 
@@ -215,7 +228,7 @@ def string_scrambler(val, **kwargs):
         ), "String: generic"
 
     # Default to mimicry for single-word IDs
-    return mimic_pattern(val), "String: Default mimicry"
+    return mimic_value(val), "String: Default mimicry"
 
 
 def flatten_ordered(data, parent_key="", sep=".__."):
@@ -254,14 +267,64 @@ def mimic_pattern(val):
     return "".join(result)
 
 
-def get_smart_replacement(val, forced_type=None, preserve_authority=True):
+def mimic_value(
+    val, reuse_sequences=True, preserve_numeric_sequences=False, cache=None
+):
+    """
+    Analyzes a string and generates a new one with the same skeleton.
+
+    Args:
+        reuse_sequences (bool): If True, identical substrings (e.g., 'AAKF')
+                                within a single string are replaced identically.
+        preserve_numeric_sequences (bool): If True, tokens consisting only
+                                         of digits (e.g., '02') are left as-is.
+    """
+    # Fallback to local if no global cache provided
+    sequence_cache = cache if cache is not None else {}
+
+    if not reuse_sequences and not preserve_numeric_sequences:
+        return mimic_pattern(val)
+
+    # Token-aware replacement logic
+    # Split by any non-alphanumeric character (separators)
+    tokens = re.split(r"([^a-zA-Z0-9])", val)
+    final_tokens = []
+
+    for token in tokens:
+        if not token:
+            continue
+
+        # 1. Handle Separators (preserve them)
+        if len(token) == 1 and not token.isalnum():
+            final_tokens.append(token)
+            continue
+
+        # 2. Handle Numeric Sequences (if preservation is enabled)
+        if preserve_numeric_sequences and token.isdigit():
+            final_tokens.append(token)
+            continue
+
+        # 3. Handle Sequence Reuse
+        if reuse_sequences and token in sequence_cache:
+            final_tokens.append(sequence_cache[token])
+            continue
+
+        # 4. Generate Mimicry
+        new_val = mimic_pattern(token)
+
+        if reuse_sequences:
+            sequence_cache[token] = new_val
+        final_tokens.append(new_val)
+
+    return "".join(final_tokens)
+
+
+def get_smart_replacement(val, **kwargs):
     if val is None:
         return None, None
 
     for scrambler in all_scramblers:
-        result, motivation = scrambler(
-            val, forced_type=forced_type, preserve_authority=preserve_authority
-        )
+        result, motivation = scrambler(val, **kwargs)
         if result is not None:
             return result, motivation
 
@@ -365,7 +428,8 @@ def main():
         whitelist = config.get("whitelist", [])
         custom_rules = config.get("custom_rules", [])
         sep = config.get("separator", ".__.")
-        preserve_authority = config.get("preserve_authority", True)
+        preserve_authority = config.get("preserve_authority", False)
+        reuse_sequences = config.get("reuse_sequences", True)
 
         flat = flatten_ordered(original_data, sep=sep)
         val_mapping = {}  # Key: (str_val, type, forced_type)
@@ -406,7 +470,10 @@ def main():
             h_key = (str(value), type(value), forced_type)
             if h_key not in val_mapping:
                 val_mapping[h_key] = get_smart_replacement(
-                    value, forced_type, preserve_authority
+                    value,
+                    forced_type=forced_type,
+                    preserve_authority=preserve_authority,
+                    reuse_sequences=reuse_sequences,
                 )
 
             mapped_value, motivation = val_mapping[h_key]
