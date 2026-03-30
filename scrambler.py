@@ -9,6 +9,7 @@ from collections import OrderedDict
 from faker import Faker
 from pyjsonpatch import generate_patch
 import difflib
+import xmltodict
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -379,9 +380,17 @@ def check_transform(path, targets, whitelist):
     return False, "not in targets"
 
 
-def generate_diff(original, final, filename):
-    original_str = json.dumps(original, indent=4, ensure_ascii=False)
-    modified_str = json.dumps(final, indent=4, ensure_ascii=False)
+def generate_diff(original, final, filename, xml=False):
+    original_str = (
+        json.dumps(original, indent=4, ensure_ascii=False)
+        if not xml
+        else xmltodict.unparse(original, pretty=True, full_document=True)
+    )
+    modified_str = (
+        json.dumps(final, indent=4, ensure_ascii=False)
+        if not xml
+        else xmltodict.unparse(final, pretty=True, full_document=True)
+    )
 
     # Split strings into lines (keeping the line endings for accuracy)
     original_lines = original_str.splitlines(keepends=True)
@@ -424,8 +433,15 @@ def main():
             with open(args.config, "r") as f:
                 config.update(json.load(f))
 
+        # Determine file type based on extension
+        is_xml = args.input.lower().endswith(".xml")
+
         with open(args.input, "r") as f:
-            original_data = json.load(f, object_pairs_hook=OrderedDict)
+            if is_xml:
+                # xmltodict uses OrderedDict by default, preserving XML order
+                original_data = xmltodict.parse(f.read(), process_namespaces=False)
+            else:
+                original_data = json.load(f, object_pairs_hook=OrderedDict)
 
         # Parameters from config
         targets = config.get("target_keys", [])
@@ -508,18 +524,18 @@ def main():
         final_data = unflatten_ordered(obscured_flat, sep=sep)
 
         # write the output
-        if args.patch == "json-patch":
+        if is_xml or args.patch == "diff":
+            output_file = pathlib.Path(args.output).with_suffix(".diff")
+            with open(output_file, "w", encoding="utf-8") as f:
+                output = generate_diff(original_data, final_data, args.input, is_xml)
+                f.write(output)
+                print(f"Diff saved to {output_file}")
+        elif args.patch == "json-patch":
             output_file = pathlib.Path(args.output).with_suffix(".json-patch")
             with open(output_file, "w", encoding="utf-8") as f:
                 output = generate_patch(original_data, final_data)
                 json.dump(output, f, indent=4, ensure_ascii=False)
                 print(f"Patch saved to {output_file}")
-        elif args.patch == "diff":
-            output_file = pathlib.Path(args.output).with_suffix(".diff")
-            with open(output_file, "w", encoding="utf-8") as f:
-                output = generate_diff(original_data, final_data, args.input)
-                f.write(output)
-                print(f"Diff saved to {output_file}")
 
         # Write the report
         if args.report:
@@ -528,7 +544,12 @@ def main():
             print(f"Report saved to {args.report}")
 
         with open(args.output, "w", encoding="utf-8") as f:
-            json.dump(final_data, f, indent=4, ensure_ascii=False)
+            if is_xml:
+                # Convert back to XML string.
+                # 'pretty=True' maintains the readable format.
+                xmltodict.unparse(final_data, pretty=True, full_document=True, output=f)
+            else:
+                json.dump(final_data, f, indent=4, ensure_ascii=False)
 
         print(f"✅ Finished. File saved to {args.output}")
 

@@ -16,6 +16,8 @@ A CLI tool designed to anonymize JSON data while strictly preserving key order, 
 
 - **Target and whitelist keys**: Option to only transform explicitly targeted keys, leaving the rest of the file untouched.
 
+- **Multi-Format Support**: The tool handles both XML and JSON. For XML, it preserves namespaces, attributes (prefixed with @), and text nodes (prefixed with #text) while maintaining the exact tag hierarchy and order.
+
 ### Pattern Mimicry
 
 The tool uses a "skeleton" replacement logic (Pattern Mimicry) to maintain data integrity for downstream systems. Some examples:
@@ -143,3 +145,22 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
 }
 ```
 
+#### Targeting or whitelisting in XML
+
+The library `xmltodict` represents attributes with an @ prefix (e.g., `<user id="123">` becomes `{"user": {"@id": "123"}}`).
+Therefore, ensure your `target_keys` or `whitelist` in `config.json` account for the `@` symbol if you want to target attributes specifically.
+
+- Text inside a tag with attributes is stored in a `#text` key. If you want to scramble the value of `<name type="nick">John</name>`, your path will end in `name.__.#text`.
+- XML always has a single root tag. The scrambler will include this root tag as the first part of every path.
+
+Example config: 
+```
+{
+    "reuse_sequences": true,
+    "preserve_numeric_sequences": true,
+    "target_keys": [
+        "System.__.Session.__.@id",
+        "System.__.Session.__.#text"
+    ]
+}
+```

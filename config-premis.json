@@ -1,0 +1,14 @@
+{
+    "target_keys": [ 
+        "premis:premis.__.premis:event*"
+    ],
+    "preserve_numeric_sequences": true,
+    "custom_rules": [],
+    "whitelist": [
+        "IdentifierType*",
+        "@version*",
+        "@xmlns*",
+        "eventOutcome*",
+        "eventType*"
+    ]
+}
