@@ -62,6 +62,8 @@
         "dc_languages*",
         "gauge",
         "recording_speed*",
-        "text_type*"
+        "text_type*",
+        "color_or_bw*",
+        "language*"
     ]
 }

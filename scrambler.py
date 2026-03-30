@@ -47,7 +47,7 @@ def premis_xml_scrambler(val, **kwargs):
             },
         )
         # Escape XML
-        return xmltodict.unparse(output, full_document=True), "PREMIS XML"
+        return xmltodict.unparse(output, full_document=False), "PREMIS XML"
 
     return None, None
 

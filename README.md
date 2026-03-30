@@ -54,7 +54,7 @@ The tool opens files with utf-8 and writes with ensure_ascii=False. This ensures
 
 
 ```bash
-usage: scrambler.py [-h] [--config CONFIG] [--format {json,xml}] [--log-file LOG_FILE] [--report REPORT] [--patch {json-patch,diff}] input output
+usage: scrambler.py [-h] [-c CONFIG] [-f {json,xml}] [--log-file LOG_FILE] [--report REPORT] [-p {json-patch,diff}] [-s] input output
 
 General-purpose JSON/XML scrambler with optional custom rules
 
@@ -64,12 +64,15 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --config CONFIG       Path to config.json
-  --format {json,xml}   Input and output format
+  -c, --config CONFIG   Path to config.json
+  -f, --format {json,xml}
+                        Input and output format
   --log-file LOG_FILE   Optional path to save logs to a file
   --report REPORT       Optional path to write scrambler report
-  --patch {json-patch,diff}
+  -p, --patch {json-patch,diff}
                         Optional flag to generate patch or diff file
+  -s, --scramble-filename
+                        Optional flag to scramble the output filename in accordance with the values
 ```
 
 ### Generate a mapping report
