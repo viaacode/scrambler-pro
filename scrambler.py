@@ -23,6 +23,33 @@ def scrambler(f):
     all_scramblers.append(f)
     return f
 
+@scrambler
+def premis_xml_scrambler(val, **kwargs):
+    if str(val).startswith("<premis"):
+        # Parse XML
+        xml_data = xmltodict.parse(val, process_namespaces=False)
+        output, report = scramble(
+            xml_data,
+            {
+                "target_keys": ["premis:premis.__.premis:event*"],
+                "preserve_numeric_sequences": kwargs.get(
+                    "preserve_numeric_sequences", True
+                ),
+                "reuse_sequences": kwargs.get("reuse_sequences", True),
+                "preserve_authorities": kwargs.get("preserve_authority", False),
+                "whitelist": [
+                    "IdentifierType*",
+                    "@version*",
+                    "@xmlns*",
+                    "eventOutcome*",
+                    "eventType*",
+                ],
+            },
+        )
+        # Escape XML
+        return xmltodict.unparse(output, full_document=True), "PREMIS XML"
+
+    return None, None
 
 @scrambler
 def config_rule_scrambler(val, **kwargs):
@@ -373,11 +400,11 @@ def check_transform(path, targets, whitelist):
 
         if whitelist_match:
             should_transform = False
-            return False, f"whitelisted by {whitelist_match}"
+            return False, f"Whitelisted by '{whitelist_match}'."
 
         return True, None
 
-    return False, "not in targets"
+    return False, "Not matched by targets."
 
 
 def generate_diff(original, final, filename, xml=False):
@@ -404,6 +431,102 @@ def generate_diff(original, final, filename, xml=False):
     return "".join(diff)
 
 
+def scramble(input, config):
+    # Parameters from config
+    targets = config.get("target_keys", [])
+    whitelist = config.get("whitelist", [])
+    custom_rules = config.get("custom_rules", [])
+    sep = config.get("separator", ".__.")
+    preserve_authority = config.get("preserve_authority", False)
+    reuse_sequences = config.get("reuse_sequences", True)
+    preserve_numeric_sequences = config.get("preserve_numeric_sequences", True)
+
+    flat = flatten_ordered(input, sep=sep)
+    val_mapping = {}  # Key: (str_val, type, forced_type)
+    obscured_flat = OrderedDict()
+
+    report = {
+        "mappings": {},
+        "skipped": {},
+        "mapped_keys": 0,
+        "skipped_keys": 0,
+        "config": config,
+    }
+
+    for path, value in flat.items():
+        # Find if any custom rule applies to this specific path
+        forced_type = None
+        for rule in custom_rules:
+            if re.search(rule["pattern"], str(path)):
+                forced_type = rule["type"]
+                break
+
+        # Determine if we should transform this path
+        should_transform, skip_reason = check_transform(path, targets, whitelist)
+
+        if not should_transform:
+            obscured_flat[path] = value
+
+            # Update report
+            report["skipped_keys"] += 1
+            key = json.dumps(value)
+            if key not in report["skipped"]:
+                report["skipped"][key] = {
+                    "value": value,
+                    "motivation": skip_reason,
+                    "keys": [],
+                }
+
+            report["skipped"][key]["keys"].append(path)
+            continue
+
+        # Map based on value + type + custom forced type to keep same values identical
+        h_key = (str(value), type(value), forced_type)
+        if h_key not in val_mapping:
+            val_mapping[h_key] = get_smart_replacement(
+                value,
+                forced_type=forced_type,
+                preserve_authority=preserve_authority,
+                reuse_sequences=reuse_sequences,
+                preserve_numeric_sequences=preserve_numeric_sequences,
+            )
+
+        mapped_value, motivation = val_mapping[h_key]
+        obscured_flat[path] = mapped_value
+
+        # Log the mapping for auditing/debugging
+        if value != mapped_value:
+            report_key = f"'{value}' -> '{mapped_value}'"
+            logger.info(f"Mapped '{path}': {report_key}")
+
+            # Update report
+            report["mapped_keys"] += 1
+            if report_key not in report["mappings"]:
+                report["mappings"][report_key] = {
+                    "from": value,
+                    "to": mapped_value,
+                    "motivation": motivation,
+                    "keys": [],
+                }
+
+            report["mappings"][report_key]["keys"].append(path)
+        else:
+            # Update report
+            report["skipped_keys"] += 1
+            key = json.dumps(value)
+            if key not in report["skipped"]:
+                report["skipped"][key] = {
+                    "value": value,
+                    "motivation": "Unchanged value",
+                    "keys": [],
+                }
+
+            report["skipped"][key]["keys"].append(path)
+
+    # Reconstruct the JSON file
+    return unflatten_ordered(obscured_flat, sep=sep), report
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="General-purpose JSON/XML scrambler with optional custom rules"
@@ -411,7 +534,9 @@ def main():
     parser.add_argument("input", help="Input JSON")
     parser.add_argument("output", help="Output JSON")
     parser.add_argument("--config", help="Path to config.json")
-    parser.add_argument("--format", help="Input and output format", choices=["json", "xml"])
+    parser.add_argument(
+        "--format", help="Input and output format", choices=["json", "xml"]
+    )
     parser.add_argument("--log-file", help="Optional path to save logs to a file")
     parser.add_argument("--report", help="Optional path to write scrambler report")
     parser.add_argument(
@@ -435,7 +560,9 @@ def main():
                 config.update(json.load(f))
 
         # Determine file type based on extension
-        is_xml = (args.format and args.format == "xml") or args.input.lower().endswith(".xml")
+        is_xml = (args.format and args.format == "xml") or args.input.lower().endswith(
+            ".xml"
+        )
 
         with open(args.input, "r") as f:
             if is_xml:
@@ -444,85 +571,7 @@ def main():
             else:
                 original_data = json.load(f, object_pairs_hook=OrderedDict)
 
-        # Parameters from config
-        targets = config.get("target_keys", [])
-        whitelist = config.get("whitelist", [])
-        custom_rules = config.get("custom_rules", [])
-        sep = config.get("separator", ".__.")
-        preserve_authority = config.get("preserve_authority", False)
-        reuse_sequences = config.get("reuse_sequences", True)
-        preserve_numeric_sequences = config.get("preserve_numeric_sequences", True)
-
-        flat = flatten_ordered(original_data, sep=sep)
-        val_mapping = {}  # Key: (str_val, type, forced_type)
-        obscured_flat = OrderedDict()
-
-        report = {
-            "mappings": {},
-            "skipped": {},
-            "mapped_keys": 0,
-            "skipped_keys": 0,
-            "config": config,
-        }
-
-        for path, value in flat.items():
-            # Find if any custom rule applies to this specific path
-            forced_type = None
-            for rule in custom_rules:
-                if re.search(rule["pattern"], str(path)):
-                    forced_type = rule["type"]
-                    break
-
-            # Determine if we should transform this path
-            should_transform, skip_reason = check_transform(path, targets, whitelist)
-
-            if not should_transform:
-                obscured_flat[path] = value
-
-                if args.report:
-                    report["skipped_keys"] += 1
-                    key = f"{json.dumps(value)} ({skip_reason})"
-                    if key not in report["skipped"]:
-                        report["skipped"][key] = []
-
-                    report["skipped"][key].append(path)
-                continue
-
-            # Map based on value + type + custom forced type to keep same values identical
-            h_key = (str(value), type(value), forced_type)
-            if h_key not in val_mapping:
-                val_mapping[h_key] = get_smart_replacement(
-                    value,
-                    forced_type=forced_type,
-                    preserve_authority=preserve_authority,
-                    reuse_sequences=reuse_sequences,
-                    preserve_numeric_sequences=preserve_numeric_sequences,
-                )
-
-            mapped_value, motivation = val_mapping[h_key]
-            obscured_flat[path] = mapped_value
-
-            # Log the mapping for auditing/debugging
-            if value != mapped_value:
-                report_key = f"'{value}' -> '{mapped_value}' ({motivation})"
-                logger.info(f"Mapped '{path}': {report_key}")
-
-                if args.report:
-                    report["mapped_keys"] += 1
-                    if report_key not in report["mappings"]:
-                        report["mappings"][report_key] = []
-
-                    report["mappings"][report_key].append(path)
-            elif args.report:
-                report["skipped_keys"] += 1
-                key = f"{json.dumps(value)} (equal value)"
-                if key not in report["skipped"]:
-                    report["skipped"][key] = []
-
-                report["skipped"][key].append(path)
-
-        # Reconstruct the JSON file
-        final_data = unflatten_ordered(obscured_flat, sep=sep)
+        final_data, report = scramble(original_data, config=config)
 
         # write the output
         if is_xml or args.patch == "diff":

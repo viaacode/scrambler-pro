@@ -56,6 +56,12 @@
         "digitization*",
         "image_missing_reels*",
         "inspection_outcome*",
-        "dcterms_created*"
+        "dcterms_created*",
+        "format*",
+        "image_sound*",
+        "dc_languages*",
+        "gauge",
+        "recording_speed*",
+        "text_type*"
     ]
 }

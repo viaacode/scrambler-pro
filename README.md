@@ -87,23 +87,26 @@ This generates a JSON file in the following format:
 {
     "mappings": {
         ... for each value replacement
-        "'<original value>' -> '<scrambled value>'": [
-            ... keys that were mapped
-        ],
+        "'<original value>' -> '<scrambled value>'": {
+            "from": "<original value>",
+            "to": "<scrambled value>",
+            "motivation": ... how this value was scambled,
+            "keys": [ ... keys that were mapped ]
+        },
     },
     "skipped": [
         ... for each skipped value
-        "<value>": [
-            ... keys that hold this value
-        ],
+        "<value>": {
+            "value": "<value>",
+            "motivation": ... reason why this value was skipped,
+            "keys": [ ... keys that hold this value ]
+        },
     ],
     "mapped_keys": ... number of mapped keys,
     "skipped_keys": ... number of skipped keys,
     "config": {
        ... config used
     },
-    "reuse_sequences": ... reuse sequences split by separators ,
-    "preserve_numeric_sequences": ... preserve numeric sequences
 }
 ```
 
@@ -157,7 +160,9 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
         { "pattern": "ip_address$", "type": "ipv4" },
         { "pattern": "company_name$", "type": "company" }
     ],
-    "preserve_authority": false
+    "preserve_authority": false,
+    "reuse_sequences": false,
+    "preserve_numeric_sequences": false
 }
 ```
 
