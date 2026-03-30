@@ -15,6 +15,7 @@
         "PathToVideo*",
         "CreationDate*"
     ],
+    "preserve_numeric_sequences": true,
     "custom_rules": [],
     "whitelist": [
         "NrOfResults*",
@@ -54,6 +55,7 @@
         "duration_viaa*",
         "digitization*",
         "image_missing_reels*",
-        "inspection_outcome*"
+        "inspection_outcome*",
+        "dcterms_created*"
     ]
 }

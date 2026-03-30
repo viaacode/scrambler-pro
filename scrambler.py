@@ -116,7 +116,6 @@ def timecode_scrambler(val, **kwargs):
 def uri_scrambler(val, **kwargs):
     preserve_authority = kwargs.get("preserve_authority", False)
     preserve_extension = kwargs.get("preserve_extension", True)
-    reuse_sequences = kwargs.get("reuse_sequences", True)
 
     uri_match = re.match(r"^([a-zA-Z0-9+.-]+):(//[^/]+|)(.*)$", val)
     if uri_match:
@@ -134,13 +133,11 @@ def uri_scrambler(val, **kwargs):
 
         # Build the replacement
         # use path_scrambler to preserve a.o. the extension
-        path, m = (
-            path_scrambler(
-                path_etc, reuse_sequences=reuse_sequences, cache=global_cache
-            )
-            if preserve_extension
-            else mimic_value(path_etc)
-        )
+        path, m = path_scrambler(path_etc, **kwargs)
+        # default to mimicry if path_scrambler could not find path or the extension should not be preserved
+        if path is None or not preserve_extension:
+            path, m = (mimic_value(path_etc), "mimicry")
+
         # 1. Preserve the scheme (and authority if it's a URL and preserve_authority is True)
         # 2. Mimic the path/identifier/query to preserve total length
         if authority:
@@ -160,6 +157,7 @@ def uri_scrambler(val, **kwargs):
 @scrambler
 def path_scrambler(val, **kwargs):
     reuse_sequences = kwargs.get("reuse_sequences", True)
+    preserve_numeric_sequences = kwargs.get("preserve_numeric_sequences", False)
     # Detects if string ends in an extension like .jpg, .json, .tar.gz
     # and handles paths with forward slashes
     if re.search(r"\.[a-zA-Z0-9]{2,4}$", val):
@@ -171,7 +169,12 @@ def path_scrambler(val, **kwargs):
 
         # Mimic the filename pattern to preserve length and style
         new_filename = (
-            mimic_value(name_only, reuse_sequences=reuse_sequences, cache=global_cache)
+            mimic_value(
+                name_only,
+                reuse_sequences=reuse_sequences,
+                preserve_numeric_sequences=preserve_numeric_sequences,
+                cache=global_cache,
+            )
             + ext
         )
         if len(parts) == 1:
@@ -183,6 +186,7 @@ def path_scrambler(val, **kwargs):
             if val.startswith("/")
             else f"{new_dir}/{new_filename}"
         ), "File: path"
+
     return None, None
 
 
@@ -430,6 +434,7 @@ def main():
         sep = config.get("separator", ".__.")
         preserve_authority = config.get("preserve_authority", False)
         reuse_sequences = config.get("reuse_sequences", True)
+        preserve_numeric_sequences = config.get("preserve_numeric_sequences", True)
 
         flat = flatten_ordered(original_data, sep=sep)
         val_mapping = {}  # Key: (str_val, type, forced_type)
@@ -474,6 +479,7 @@ def main():
                     forced_type=forced_type,
                     preserve_authority=preserve_authority,
                     reuse_sequences=reuse_sequences,
+                    preserve_numeric_sequences=preserve_numeric_sequences,
                 )
 
             mapped_value, motivation = val_mapping[h_key]

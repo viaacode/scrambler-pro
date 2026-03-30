@@ -97,7 +97,8 @@ This generates a JSON file in the following format:
     "config": {
        ... config used
     },
-    "reuse_sequences": ... reuse sequences split by separators 
+    "reuse_sequences": ... reuse sequences split by separators ,
+    "preserve_numeric_sequences": ... preserve numeric sequences
 }
 ```
 
@@ -118,6 +119,7 @@ Only values that match a pattern in `target_keys` are scrambled unless it matche
 | `whitelist` | Of the targeted keys, keys that match these Regex patterns are skipped. |
 | `custom_rules` | Links a key pattern to a specific Faker Provider (e.g., ipv4, credit_card_number). |
 | `reuse_sequences` | Reuses sequences split by separators (e.g., '_') across values; Default: `true`. |
+| `preserve_numeric_sequences` | Preserve numeric sequences (e.g., '03') in values; Default: `false`. |
 
 #### Example config.json
 
