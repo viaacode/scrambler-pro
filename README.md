@@ -1,6 +1,6 @@
-# JSON Scrambler Pro
+# Scrambler Pro
 
-A CLI tool designed to anonymize JSON data while strictly preserving key order, document structure, and string formatting. This tool uses "pattern mimicry" to ensure that IDs, URIs, and hashes retain their original "skeleton" (length and character types) for database and schema compatibility.
+A CLI tool designed to anonymize XML or JSON data while strictly preserving key order, document structure, and string formatting. This tool uses "pattern mimicry" to ensure that IDs, URIs, and hashes retain their original "skeleton" (length and character types) for database and schema compatibility.
 
 ### Main features
 
@@ -54,9 +54,9 @@ The tool opens files with utf-8 and writes with ensure_ascii=False. This ensures
 
 
 ```bash
-usage: scrambler.py [-h] [--config CONFIG] [--log-file LOG_FILE] [--report REPORT] input output
+usage: scrambler.py [-h] [--config CONFIG] [--format {json,xml}] [--log-file LOG_FILE] [--report REPORT] [--patch {json-patch,diff}] input output
 
-Strict/Default Scrambler with Custom Rules
+General-purpose JSON/XML scrambler with optional custom rules
 
 positional arguments:
   input                 Input JSON
@@ -65,8 +65,11 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --config CONFIG       Path to config.json
+  --format {json,xml}   Input and output format
   --log-file LOG_FILE   Optional path to save logs to a file
   --report REPORT       Optional path to write scrambler report
+  --patch {json-patch,diff}
+                        Optional flag to generate patch or diff file
 ```
 
 ### Generate a mapping report
@@ -104,6 +107,19 @@ This generates a JSON file in the following format:
 }
 ```
 
+### Generate a pathc or diff file
+
+You can generate a file in the diff format that can be used to patch the original file.
+
+```bash
+python scrambler.py input.json output.json --config config.json --patch diff
+```
+
+If you prefer a patch in `json-patch` format (only for json files), do
+
+```bash
+python scrambler.py input.json output.json --config config.json --patch json-patch
+```
 
 ### Configuration
 
@@ -154,7 +170,8 @@ Therefore, ensure your `target_keys` or `whitelist` in `config.json` account for
 - XML always has a single root tag. The scrambler will include this root tag as the first part of every path.
 
 Example config: 
-```
+
+```json
 {
     "reuse_sequences": true,
     "preserve_numeric_sequences": true,

@@ -406,11 +406,12 @@ def generate_diff(original, final, filename, xml=False):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="General-purpose JSON Scrambler with optional custom rules"
+        description="General-purpose JSON/XML scrambler with optional custom rules"
     )
     parser.add_argument("input", help="Input JSON")
     parser.add_argument("output", help="Output JSON")
     parser.add_argument("--config", help="Path to config.json")
+    parser.add_argument("--format", help="Input and output format", choices=["json", "xml"])
     parser.add_argument("--log-file", help="Optional path to save logs to a file")
     parser.add_argument("--report", help="Optional path to write scrambler report")
     parser.add_argument(
@@ -434,7 +435,7 @@ def main():
                 config.update(json.load(f))
 
         # Determine file type based on extension
-        is_xml = args.input.lower().endswith(".xml")
+        is_xml = (args.format and args.format == "xml") or args.input.lower().endswith(".xml")
 
         with open(args.input, "r") as f:
             if is_xml:
