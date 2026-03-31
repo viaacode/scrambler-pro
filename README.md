@@ -1,8 +1,6 @@
 # Scrambler Pro
 
-A CLI tool designed to anonymize XML or JSON data while strictly preserving key order, document structure, and string formatting. This tool uses "pattern mimicry" to ensure that IDs, URIs, and hashes retain their original "skeleton" (length and character types) for database and schema compatibility.
-
-### Main features
+A CLI tool designed to anonymize XML or JSON data while strictly preserving key order, document structure, and string formatting. This tool uses "pattern mimicry" to ensure that IDs, URIs, and hashes retain their original "skeleton" (length and character types) for database and schema compatibility. Some of its main features are:
 
 - **Strict Order Preservation**: Uses `OrderedDict` and a custom flattener to ensure keys never move.
 
@@ -18,13 +16,10 @@ A CLI tool designed to anonymize XML or JSON data while strictly preserving key 
 
 - **Multi-Format Support**: The tool handles both XML and JSON. For XML, it preserves namespaces, attributes (prefixed with @), and text nodes (prefixed with #text) while maintaining the exact tag hierarchy and order.
 
-### Pattern Mimicry
-
 The tool uses a "skeleton" replacement logic (Pattern Mimicry) to maintain data integrity for downstream systems. Some examples:
 
-| | || | 
-|---|--|--|--|
 | Data Type	| Original Value	| Scrambled Value	| Logic | 
+|---|--|--|--|
 | ID-Like | AAKF_AMS_0034	| HJSW_PWQ_9921	| Preserves case and separators. Reuses sequences with letters and numbers. | 
 | URI	| urn:uuid:550e8400	| urn:uuid:221j9311	| Preserves the scheme. | 
 | URL	| https://site.com/v1	| https://site.com/q9	| Preserves protocol/domain by default (can be switched off). | 
@@ -113,7 +108,7 @@ This generates a JSON file in the following format:
 }
 ```
 
-### Generate a pathc or diff file
+### Generate a patch or diff file
 
 You can generate a file in the diff format that can be used to patch the original file.
 
@@ -188,4 +183,25 @@ Example config:
         "System.__.Session.__.#text"
     ]
 }
+```
+
+## Contributing
+
+### Adding new scramblers
+
+Scrambler Pro uses the decorator `@scrambler` to register a new scrambler function. 
+The function must accept a string `value` and `**kwargs` dictionary as input parameters. 
+It returns a tuple with the scrambled value and the motivation string for scrambling it.
+The latter is used in the report to explain why this scrambler was activated for a particular value.
+If the function cannot scramble the value, because it is not suitable, it should return a tuple `None, None`.
+
+For example, the following scrambler turns values of length 3 into 'abc':
+
+```python
+@scrambler
+def my_scrambler(val, **kwargs):
+    if len(val) == 3:
+        return 'abc', "3-digits to 'abc'"
+
+    return None, None
 ```
