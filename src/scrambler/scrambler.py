@@ -537,8 +537,8 @@ def main():
     parser.add_argument(
         "-f", "--format", help="Input and output format", choices=["json", "xml"]
     )
-    parser.add_argument("--log-file", help="Optional path to save logs to a file")
-    parser.add_argument("--report", help="Optional path to write scrambler report")
+    parser.add_argument("-l", "--log-file", help="Optional path to save logs to a file")
+    parser.add_argument("-r", "--report", help="Optional path to write scrambler report")
     parser.add_argument(
         "-p", "--patch",
         help="Optional flag to generate patch or diff file",

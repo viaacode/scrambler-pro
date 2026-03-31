@@ -1,3 +1,5 @@
+### Helper script to scramble the meemoo knowledge graph examples folder
+
 # Remove target folder
 rm -rf $2
 

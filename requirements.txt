@@ -1,3 +1,0 @@
-Faker==40.11.0
-pyjsonpatch==0.1.3
-xmltodict==1.0.4

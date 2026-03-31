@@ -1,0 +1,33 @@
+[project]
+name = "scrambler-pro"
+version = "0.0.1"
+authors = [
+  { name="Miel Vander Sande", email="miel.vandersande@meemoo.be" },
+]
+description = "A CLI tool designed to anonymize XML or JSON data while strictly preserving key order, document structure, and string formatting."
+readme = "README.md"
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+license = "MIT"
+license-files = ["LICEN[CS]E*"]
+dependencies = [
+    'Faker==40.11.0',
+    'pyjsonpatch==0.1.3',
+    'xmltodict==1.0.4'
+    ]
+[project.scripts]
+scramble = "scrambler.scrambler:main"
+
+[project.urls]
+Homepage = "https://github.com/viaacode/scrambler-pro"
+Issues = "https://github.com/viaacode/scrambler-pro"
+
+[build-system]
+requires = ['setuptools==82.0.1']
+build-backend = 'setuptools.build_meta'
+
+[tool.setuptools.packages.find]
+where = ['src']
